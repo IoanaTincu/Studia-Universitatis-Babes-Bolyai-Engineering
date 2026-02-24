@@ -1,0 +1,5 @@
+rep,mae,rmse,r2,n_features,features,model_path,scaler_path
+RFS,1.133584398031e-02,1.338356263083e-02,9.972104237939e-01,4,"RFS_mode1,RFS_mode2,RFS_mode3,RFS_mode4",runs\models\RFS\top4_from_feature_analysis.pt,..\cantilever_one_crack_rfs_combined_split_standardized\scaler.joblib
+DLC,5.761307464134e-02,6.591948869092e-02,9.323259108872e-01,4,"DLC_mode1,DLC_mode2,DLC_mode3,DLC_mode4",runs\models\DLC\top4_from_feature_analysis.pt,..\cantilever_one_crack_dlc_split_standardized\scaler.joblib
+FDAM,2.346992634804e+02,2.449362304279e+02,-9.343301287336e+05,4,"fdam_mode1,fdam_mode2,fdam_mode3,fdam_mode4",runs\models\FDAM\top4_from_feature_analysis.pt,..\cantilever_one_crack_fdam_combined_split_standardized\scaler.joblib
+DELTAF,1.127020842921e-02,1.336973663797e-02,9.972161844034e-01,4,"deltaf_mode1,deltaf_mode2,deltaf_mode3,deltaf_mode4",runs\models\DELTAF\top4_from_feature_analysis.pt,..\cantilever_one_crack_deltaf_combined_split_standardized\scaler.joblib
