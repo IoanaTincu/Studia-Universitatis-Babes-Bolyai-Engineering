@@ -268,9 +268,54 @@ def single_feature_cv_scores(X: pd.DataFrame, y: np.ndarray, cv_splits=5, random
     return pd.Series(scores, name="single_feature_cv_r2")
 
 
+def _drop_constant_features(X: pd.DataFrame, var_eps: float = 1e-12) -> pd.DataFrame:
+    """
+    Drop features with (near) zero variance. These make correlations undefined and
+    provide no predictive information (e.g., fratio_mode1 is always ~1).
+    """
+    variances = X.var(axis=0, ddof=0)
+    keep_cols = variances[variances > var_eps].index.tolist()
+    return X[keep_cols]
+
+
 # ============================================================
 # Main analysis runner
 # ============================================================
+
+def select_features_by_substrings(
+        feature_cols: list[str],
+        substrings: list[str] | tuple[str, ...] | None,
+) -> list[str]:
+    """
+    Select features whose names END WITH any of the provided substrings.
+
+    Examples:
+        substrings = ("mode1", "mode2")
+
+    Matches:
+        "RFS_mode1"
+        "fdam_mode2"
+
+    Does NOT match:
+        "RFS_mode10"   (because it does not end with "mode1")
+
+    Behavior:
+        - If substrings is None or empty: returns feature_cols unchanged.
+        - If a substring matches no columns: ignored (no error).
+        - Preserves original order of feature_cols.
+    """
+    if not substrings:
+        return feature_cols
+
+    substrings = [str(s) for s in substrings]
+
+    selected = [
+        col for col in feature_cols
+        if any(col.endswith(sub) for sub in substrings)
+    ]
+
+    return selected
+
 
 def analyze_dataset(
         name: str,
@@ -279,9 +324,15 @@ def analyze_dataset(
         output_dir: str | Path,
         use_split: str | None = "train",
         random_state=42,
+        mode_substrings: list[str] | tuple[str, ...] | None = None,  # NEW
+        constant_var_eps: float = 1e-12,
 ):
     """
     Run feature relevance analysis on a dataset DataFrame.
+
+    2) Constant/near-constant feature removal:
+       - Drops features with variance <= constant_var_eps
+       - Prevents Pearson/Spearman warnings + NaNs (e.g., fratio_mode1 == 1 always)
 
     Parameters
     ----------
@@ -296,7 +347,9 @@ def analyze_dataset(
     use_split : str or None
         Analyze only this split to avoid leakage (recommended: "train").
         If None, analyzes all rows.
-    """
+     constant_var_eps : float
+        Variance threshold below which a feature is treated as constant and dropped
+   """
     output_dir = Path(output_dir) / name
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -313,15 +366,42 @@ def analyze_dataset(
     if not feature_cols:
         raise ValueError(f"[{name}] No feature columns found for prefixes {feature_prefixes}")
 
-    # Use only the first N modes (e.g., 6)
-    N_MODES_TO_USE = 6
-    feature_cols = feature_cols[:N_MODES_TO_USE]
+    # --------------------------------------------------
+    # Optional: select specific modes by substring matching
+    # Example: mode_substrings=("mode1","mode2","mode3","mode4","mode5","mode6")
+    # If a substring matches nothing, it is safely ignored.
+    # --------------------------------------------------
+    feature_cols_selected = select_features_by_substrings(feature_cols, mode_substrings)
+
+    # If the user provided substrings but none matched, fall back to all detected features.
+    # (This avoids unexpected "no features found" errors due to a typo.)
+    if mode_substrings and not feature_cols_selected:
+        feature_cols_selected = feature_cols
+    feature_cols = feature_cols_selected
 
     df_use = ensure_numeric(df_use, feature_cols + ["x"])
     df_use = df_use.dropna(subset=feature_cols + ["x"])
 
     X = df_use[feature_cols]
     y = get_target_x(df_use)
+
+    # --------------------------------------------------
+    # Drop constant / near-constant features (prevents NaN correlations)
+    # --------------------------------------------------
+    variances = X.var(axis=0, ddof=0)
+    keep_mask = variances > constant_var_eps
+
+    dropped_constant = variances.index[~keep_mask].tolist()
+    X = X.loc[:, keep_mask]
+
+    if X.shape[1] == 0:
+        raise ValueError(
+            f"[{name}] All selected features were constant/near-constant "
+            f"(var <= {constant_var_eps}). Dropped: {dropped_constant}"
+        )
+
+    if dropped_constant:
+        print(f"[{name}] Dropped constant/near-constant features: {dropped_constant}")
 
     # --------------------------------------------------
     # Compute relevance metrics
@@ -431,6 +511,7 @@ if __name__ == "__main__":
     DLC_SPLIT_DIR = "cantilever_one_crack_dlc_split_standardized"
     FDAM_SPLIT_DIR = "cantilever_one_crack_fdam_combined_split_standardized"
     DELTAF_SPLIT_DIR = "cantilever_one_crack_deltaf_combined_split_standardized"
+    FRATIO_SPLIT_DIR = "cantilever_one_crack_fratio_combined_split_standardized"  # NEW
 
     OUT_DIR = "feature_analysis_results"
 
@@ -439,6 +520,7 @@ if __name__ == "__main__":
     dlc_df = load_split_csvs(DLC_SPLIT_DIR)
     fdam_df = load_split_csvs(FDAM_SPLIT_DIR)
     deltaf_df = load_split_csvs(DELTAF_SPLIT_DIR)
+    fratio_df = load_split_csvs(FRATIO_SPLIT_DIR)  # NEW
 
     # Run analysis (train split only)
     analyze_dataset(
@@ -448,6 +530,7 @@ if __name__ == "__main__":
         output_dir=OUT_DIR,
         use_split="train",
         random_state=42,
+        mode_substrings=("mode1", "mode2", "mode3", "mode4", "mode5", "mode6"),
     )
 
     analyze_dataset(
@@ -457,6 +540,7 @@ if __name__ == "__main__":
         output_dir=OUT_DIR,
         use_split="train",
         random_state=42,
+        mode_substrings=("mode1", "mode2", "mode3", "mode4", "mode5", "mode6"),
     )
 
     analyze_dataset(
@@ -466,6 +550,7 @@ if __name__ == "__main__":
         output_dir=OUT_DIR,
         use_split="train",
         random_state=42,
+        mode_substrings=("mode1", "mode2", "mode3", "mode4", "mode5", "mode6"),
     )
 
     analyze_dataset(
@@ -475,6 +560,17 @@ if __name__ == "__main__":
         output_dir=OUT_DIR,
         use_split="train",
         random_state=42,
+        mode_substrings=("mode1", "mode2", "mode3", "mode4", "mode5", "mode6"),
+    )
+
+    analyze_dataset(
+        name="FRATIO",
+        df=fratio_df,
+        feature_prefixes=("fratio_mode",),
+        output_dir=OUT_DIR,
+        use_split="train",
+        random_state=42,
+        mode_substrings=("mode1", "mode2", "mode3", "mode4", "mode5", "mode6"),
     )
 
     print("\nAll analyses complete. See:", Path(OUT_DIR).resolve())

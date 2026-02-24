@@ -143,6 +143,40 @@ def compute_damaged_frequency_dataframe(x, rfs, f_healthy):
     return pd.DataFrame(data, columns=columns)
 
 
+def compute_fdam_ratio_dataframe(x, f_damaged, eps=1e-12):
+    """
+    Compute frequency ratios per x:
+        ratio_mode_i = fdam_mode_i / fdam_mode_1
+
+    Parameters
+    ----------
+    x : ndarray (n_points,)
+        Beam positions.
+    f_damaged : ndarray (n_points, n_modes)
+        Damaged frequencies for each x and mode.
+    eps : float
+        Small number to avoid division by zero.
+
+    Returns
+    -------
+    df_ratio : DataFrame
+        Columns: x, fratio_mode1..fratio_modeN
+        fratio_mode1 is always 1.0 (approximately).
+    """
+    f_damaged = np.asarray(f_damaged, dtype=float)
+
+    # Denominator is fdam_mode1 (shape: n_points, 1)
+    denom = f_damaged[:, [0]]
+    denom = np.maximum(denom, eps)
+
+    ratios = f_damaged / denom
+
+    columns = ["x"] + [f"fratio_mode{i}" for i in range(1, f_damaged.shape[1] + 1)]
+    data = np.column_stack([x, ratios])
+
+    return pd.DataFrame(data, columns=columns)
+
+
 def compute_delta_frequency_dataframe(x, rfs, f_healthy):
     """
     Compute delta frequency per x and mode:
@@ -172,6 +206,8 @@ def generate_rfs_and_frequency_csvs(
         deltaf_output_dir="single_crack_deltaf_csvs",
         fdam_prefix="cantilever_beam_fdam_modes1to10",
         deltaf_prefix="cantilever_beam_deltaf_modes1to10",
+        fratio_output_dir="single_crack_fratio_csvs",
+        fratio_prefix="cantilever_beam_fratio_modes1to10",
 ):
     """
     Generate one CSV file per severity containing:
@@ -198,6 +234,9 @@ def generate_rfs_and_frequency_csvs(
 
     deltaf_output_dir = Path(deltaf_output_dir)
     deltaf_output_dir.mkdir(parents=True, exist_ok=True)
+
+    fratio_output_dir = Path(fratio_output_dir)
+    fratio_output_dir.mkdir(parents=True, exist_ok=True)
 
     # --------------------------------------------------
     # Generate clean x values
@@ -228,6 +267,10 @@ def generate_rfs_and_frequency_csvs(
         df_fdam = compute_damaged_frequency_dataframe(x, rfs, f_healthy)
         df_deltaf = compute_delta_frequency_dataframe(x, rfs, f_healthy)
 
+        fdam_cols = [c for c in df_fdam.columns if c.startswith("fdam_mode")]
+        f_damaged = df_fdam[fdam_cols].to_numpy(dtype=float)  # (n_points, n_modes)
+        df_fratio = compute_fdam_ratio_dataframe(x, f_damaged)
+
         # --------------------------------------------------
         # Filenames include severity tag like before
         # --------------------------------------------------
@@ -236,23 +279,28 @@ def generate_rfs_and_frequency_csvs(
         rfs_path = output_dir / f"{file_prefix}_sev_{sev_tag}.csv"
         fdam_path = fdam_output_dir / f"{fdam_prefix}_sev_{sev_tag}.csv"
         deltaf_path = deltaf_output_dir / f"{deltaf_prefix}_sev_{sev_tag}.csv"
+        fratio_path = fratio_output_dir / f"{fratio_prefix}_sev_{sev_tag}.csv"  # NEW
 
         # --------------------------------------------------
         # Keep x visually clean; keep other floats in scientific notation
         # --------------------------------------------------
-        for df_out in (df_rfs, df_fdam, df_deltaf):
-            df_out["x"] = df_out["x"].map(lambda v: f"{float(v):.{x_decimals}f}")
-            df_out.to_csv(
-                (rfs_path if df_out is df_rfs else (fdam_path if df_out is df_fdam else deltaf_path)),
-                index=False,
-                float_format="%.12e",
-            )
+        outputs = [
+            (df_rfs, rfs_path),
+            (df_fdam, fdam_path),
+            (df_deltaf, deltaf_path),
+            (df_fratio, fratio_path),  # NEW
+        ]
 
-        written_files.extend([str(rfs_path), str(fdam_path), str(deltaf_path)])
+        for df_out, out_path in outputs:
+            df_out["x"] = df_out["x"].map(lambda v: f"{float(v):.{x_decimals}f}")
+            df_out.to_csv(out_path, index=False, float_format="%.12e")
+
+        written_files.extend([str(rfs_path), str(fdam_path), str(deltaf_path), str(fratio_path)])
 
         print(f"Saved CSV to: {rfs_path}")
         print(f"Saved CSV to: {fdam_path}")
         print(f"Saved CSV to: {deltaf_path}")
+        print(f"Saved CSV to: {fratio_path}")
 
     return written_files
 
@@ -295,7 +343,7 @@ def generate_dlc_csv(
         lambdas,
         x_start=0.0,
         x_end=1.0,
-        x_step=0.0001,  # 0.1 mm
+        x_step=0.002,
         output_dir="dlc_dataset",
         file_prefix="cantilever_beam_dlc_modes1to10_step0p1mm.csv",
 ):
@@ -375,13 +423,13 @@ if __name__ == "__main__":
     )
 
     # --------------------------------------------------------
-    # Generate DLC dataset with step size 0.1 mm
+    # Generate DLC dataset with step size 2 mm
     # --------------------------------------------------------
     generate_dlc_csv(
         lambdas=lambdas,
         x_start=0.0,
         x_end=1.0,
-        x_step=0.0001,  # 0.1 mm
+        x_step=0.002,
         output_dir="dlc_dataset",
         file_prefix="cantilever_beam_dlc_modes1to10",
     )

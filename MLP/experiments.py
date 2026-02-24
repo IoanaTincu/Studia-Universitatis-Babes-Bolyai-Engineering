@@ -12,17 +12,9 @@ from train_utils import TrainConfig, train_one_run, save_checkpoint
 # Feature selection helpers
 # ============================================================
 
-def modes_1_to_k(prefix: str, k: int) -> list[str]:
-    """
-    Convenience helper:
-      prefix="RFS_mode", k=6 -> ["RFS_mode1", ..., "RFS_mode6"]
-    """
-    return [f"{prefix}{i}" for i in range(1, k + 1)]
-
-
 def load_top_features_from_feature_analysis(
         feature_metrics_csv: str | Path,
-        top_k: int,
+        top_k: int | None,
 ) -> list[str]:
     """
     Load the top-k features from your feature analysis CSV.
@@ -53,6 +45,14 @@ def load_top_features_from_feature_analysis(
         df = df.sort_values("consensus_score", ascending=True)
 
     feats = df["feature"].astype(str).tolist()
+
+    # If top_k is None, return all features
+    if top_k is None:
+        return feats
+
+    if top_k <= 0:
+        return []
+
     return feats[:top_k]
 
 
@@ -67,7 +67,6 @@ class DatasetSpec:
     """
     name: str
     split_dir: str | Path
-    feature_prefix: str
     feature_analysis_csv: str | Path
 
 
@@ -190,38 +189,54 @@ if __name__ == "__main__":
         DatasetSpec(
             name="RFS",
             split_dir="../cantilever_one_crack_rfs_combined_split_standardized",
-            feature_prefix="RFS_mode",
             feature_analysis_csv="../feature_analysis_results/RFS/feature_metrics.csv",
         ),
         DatasetSpec(
             name="DLC",
             split_dir="../cantilever_one_crack_dlc_split_standardized",
-            feature_prefix="DLC_mode",
             feature_analysis_csv="../feature_analysis_results/DLC/feature_metrics.csv",
         ),
         DatasetSpec(
             name="FDAM",
             split_dir="../cantilever_one_crack_fdam_combined_split_standardized",
-            feature_prefix="fdam_mode",
             feature_analysis_csv="../feature_analysis_results/FDAM/feature_metrics.csv",
         ),
         DatasetSpec(
             name="DELTAF",
             split_dir="../cantilever_one_crack_deltaf_combined_split_standardized",
-            feature_prefix="deltaf_mode",
             feature_analysis_csv="../feature_analysis_results/DELTAF/feature_metrics.csv",
+        ),
+        DatasetSpec(
+            name="FRATIO",
+            split_dir="../cantilever_one_crack_fratio_combined_split_standardized",
+            feature_analysis_csv="../feature_analysis_results/FRATIO/feature_metrics.csv",
         ),
     ]
 
     all_results = []
     for spec in specs:
-        # Define feature sets OUTSIDE the runner, then pass them in.
+        # Best single feature (top-1) from feature analysis
+        best_single = load_top_features_from_feature_analysis(
+            spec.feature_analysis_csv,
+            top_k=1,
+        )
+
+        # Print which feature was selected
+        # (This will print e.g. "RFS_mode1" or "fratio_mode4", etc.)
+        if best_single:
+            print(f"[{spec.name}] Best single feature from analysis: {best_single[0]}")
+        else:
+            print(f"[{spec.name}] Best single feature from analysis: <none found>")
+
         feature_sets = {
-            # Single input neuron: mode 1 only
-            "mode1_only": [f"{spec.feature_prefix}1"],
+            # Best single input neuron: top-1 feature from feature analysis
+            "best_single_mode": best_single,
 
             # First six features (modes 1..6)
-            "modes1_to_6": modes_1_to_k(spec.feature_prefix, 6),
+            "modes1_to_6": load_top_features_from_feature_analysis(
+                spec.feature_analysis_csv,
+                top_k=None,
+            ),
 
             # Top 4 features from your feature analysis consensus ranking
             "top4_from_feature_analysis": load_top_features_from_feature_analysis(

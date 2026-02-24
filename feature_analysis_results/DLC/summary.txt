@@ -1,11 +1,11 @@
 Dataset: DLC
 Split analyzed: train
-Rows analyzed: 7000
+Rows analyzed: 350
 Features: 6
-LASSO alpha: 0.00029226933845691636
+LASSO alpha: 0.0005718157435483191
 
 Top 4 features by consensus_score (lower is better):
-  DLC_mode1: MI=4.697126, PermImp=1.137883, SingleR2=0.894608, |Spearman|=0.994387
-  DLC_mode2: MI=4.800005, PermImp=0.101352, SingleR2=0.043346, |Spearman|=0.246974
-  DLC_mode3: MI=4.170847, PermImp=0.035930, SingleR2=0.001450, |Spearman|=0.049603
-  DLC_mode5: MI=3.457818, PermImp=0.015599, SingleR2=0.002443, |Spearman|=0.059781
+  DLC_mode1: MI=2.815598, PermImp=1.141735, SingleR2=0.896060, |Spearman|=0.994937
+  DLC_mode2: MI=2.409731, PermImp=0.089316, SingleR2=0.013687, |Spearman|=0.217491
+  DLC_mode5: MI=0.870148, PermImp=0.015296, SingleR2=-0.012531, |Spearman|=0.093119
+  DLC_mode3: MI=1.668057, PermImp=0.037976, SingleR2=-0.018441, |Spearman|=0.004605

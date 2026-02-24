@@ -106,6 +106,20 @@ def compute_dlc_from_rfs(rfs: np.ndarray, eps: float = 1e-12) -> np.ndarray:
     return rfs / m
 
 
+def compute_fratio_from_fdam(damaged_freq: np.ndarray, eps: float = 1e-12) -> np.ndarray:
+    """
+    Frequency ratio features:
+        fratio_mode_i = fdam_mode_i / fdam_mode_1
+
+    fratio_mode_1 will be ~1.0 for every scenario.
+    """
+    fdam = np.asarray(damaged_freq, float)
+    denom = float(fdam[0])
+    if abs(denom) <= eps:
+        denom = eps
+    return fdam / denom
+
+
 # ============================================================
 # 4) Checkpoint loading (your exact approach)
 # ============================================================
@@ -178,10 +192,12 @@ def build_scenario_dataframe(good_freq: np.ndarray, scenarios) -> pd.DataFrame:
         dfreq = compute_delta_f(good, fdam)
         rfs = compute_rfs(good, fdam)
         dlc = compute_dlc_from_rfs(rfs)
+        fratio = compute_fratio_from_fdam(fdam)  # NEW
 
         row = {"x_true": float(x_true)}
         for i in range(len(good)):
             row[f"fdam_mode{i + 1}"] = float(fdam[i])
+            row[f"fratio_mode{i + 1}"] = float(fratio[i])  # NEW
             row[f"deltaf_mode{i + 1}"] = float(dfreq[i])
             row[f"RFS_mode{i + 1}"] = float(rfs[i])
             row[f"DLC_mode{i + 1}"] = float(dlc[i])
@@ -320,6 +336,7 @@ def main():
         "DLC": Path("runs/models/DLC") / MODEL_VARIANT,
         "FDAM": Path("runs/models/FDAM") / MODEL_VARIANT,
         "DELTAF": Path("runs/models/DELTAF") / MODEL_VARIANT,
+        "FRATIO": Path("runs/models/FRATIO") / MODEL_VARIANT,  # NEW
     }
 
     scaler_paths = {
@@ -327,6 +344,7 @@ def main():
         "DLC": Path("../cantilever_one_crack_dlc_split_standardized") / "scaler.joblib",
         "FDAM": Path("../cantilever_one_crack_fdam_combined_split_standardized") / "scaler.joblib",
         "DELTAF": Path("../cantilever_one_crack_deltaf_combined_split_standardized") / "scaler.joblib",
+        "FRATIO": Path("../cantilever_one_crack_fratio_combined_split_standardized") / "scaler.joblib",  # NEW
     }
 
     # --------------------------------------------------------
@@ -338,6 +356,7 @@ def main():
             "DLC": ["DLC_mode1"],
             "FDAM": ["fdam_mode1"],
             "DELTAF": ["deltaf_mode1"],
+            "FRATIO": ["fratio_mode1"],  # NEW (will be ~constant 1.0)
         }
     elif MODEL_VARIANT == "top4_from_feature_analysis.pt":
         feat_cols = {
@@ -345,6 +364,7 @@ def main():
             "DLC": [f"DLC_mode{i}" for i in range(1, 5)],
             "FDAM": [f"fdam_mode{i}" for i in range(1, 5)],
             "DELTAF": [f"deltaf_mode{i}" for i in range(1, 5)],
+            "FRATIO": [f"fratio_mode{i}" for i in range(1, 5)],  # NEW
         }
     else:
         raise ValueError("MODEL_VARIANT must be 'mode1_only.pt' or 'top4_from_feature_analysis.pt'.")
@@ -360,7 +380,7 @@ def main():
     cfg = TrainConfig(hidden_layers=(64,), activation="relu", device=None)
 
     summaries = []
-    for rep in ["RFS", "DLC", "FDAM", "DELTAF"]:
+    for rep in ["RFS", "DLC", "FDAM", "DELTAF", "FRATIO"]:
         y_pred, abs_err, summary = run_one_representation(
             df=df,
             rep_name=rep,

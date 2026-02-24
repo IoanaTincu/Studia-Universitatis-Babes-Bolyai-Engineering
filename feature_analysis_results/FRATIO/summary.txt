@@ -1,0 +1,11 @@
+Dataset: FRATIO
+Split analyzed: train
+Rows analyzed: 7014
+Features: 5
+LASSO alpha: 0.00016154396862415774
+
+Top 4 features by consensus_score (lower is better):
+  fratio_mode4: MI=1.018681, PermImp=0.243406, SingleR2=0.291798, |Spearman|=0.706000
+  fratio_mode2: MI=1.224599, PermImp=0.309124, SingleR2=0.187230, |Spearman|=0.553908
+  fratio_mode3: MI=1.103412, PermImp=0.261390, SingleR2=0.265808, |Spearman|=0.629084
+  fratio_mode5: MI=0.972081, PermImp=0.080210, SingleR2=0.301130, |Spearman|=0.674800

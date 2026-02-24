@@ -145,7 +145,7 @@ if __name__ == "__main__":
     """
 
     dlc_split_standardize(
-        input_csv="dlc_dataset/cantilever_beam_dlc_modes1to10_step_0p0001.csv",
+        input_csv="dlc_dataset/cantilever_beam_dlc_modes1to10_step_0p002.csv",
         output_dir="cantilever_one_crack_dlc_split_standardized",
         test_size=0.15,
         val_size=0.15,
