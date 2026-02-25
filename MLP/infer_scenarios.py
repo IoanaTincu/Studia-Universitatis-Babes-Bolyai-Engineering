@@ -307,131 +307,163 @@ def run_one_representation(
 
 def main():
     """
-    This script predicts crack positions for each scenario using the four trained models:
-      - RFS model
-      - DLC model
-      - FDAM model (damaged frequencies)
-      - DELTAF model (Δf)
+    Scenario inference runner (extensible experiment framework).
 
-    It then saves a single CSV containing:
-      - scenario indicators (fdam/deltaf/RFS/DLC)
-      - predictions from each representation
-      - abs error from each representation
+    Excludes DLC.
+    Runs:
+      1) Mode 1 only (all included representations)
+      2) "Top modes":
+           - RFS / FDAM / DELTAF: modes 1..4 using top4_from_feature_analysis.pt
+           - FRATIO: modes 2..4 using top3_from_feature_analysis.pt
     """
 
     # --------------------------------------------------------
-    # Choose which trained model variant to use
-    #   - "mode1_only.pt" uses 1 feature
-    #   - "top4_from_feature_analysis.pt" uses 4 features (modes 1..4)
-    #
-    # Because scenarios only contain 4 modes, modes1_to_6.pt cannot be used here.
+    # Which representations to evaluate (DLC excluded)
     # --------------------------------------------------------
-    MODEL_VARIANT = "top4_from_feature_analysis.pt"  # or "mode1_only.pt"
+    REPS = ("RFS", "FDAM", "DELTAF", "FRATIO")
 
     # --------------------------------------------------------
-    # Paths based on your folder structure
+    # Model + scaler locations (one place to edit)
     # --------------------------------------------------------
-    model_paths = {
-        "RFS": Path("runs/models/RFS") / MODEL_VARIANT,
-        "DLC": Path("runs/models/DLC") / MODEL_VARIANT,
-        "FDAM": Path("runs/models/FDAM") / MODEL_VARIANT,
-        "DELTAF": Path("runs/models/DELTAF") / MODEL_VARIANT,
-        "FRATIO": Path("runs/models/FRATIO") / MODEL_VARIANT,  # NEW
+    model_base = {
+        "RFS": Path("runs/models/RFS"),
+        "FDAM": Path("runs/models/FDAM"),
+        "DELTAF": Path("runs/models/DELTAF"),
+        "FRATIO": Path("runs/models/FRATIO"),
     }
 
     scaler_paths = {
         "RFS": Path("../cantilever_one_crack_rfs_combined_split_standardized") / "scaler.joblib",
-        "DLC": Path("../cantilever_one_crack_dlc_split_standardized") / "scaler.joblib",
         "FDAM": Path("../cantilever_one_crack_fdam_combined_split_standardized") / "scaler.joblib",
         "DELTAF": Path("../cantilever_one_crack_deltaf_combined_split_standardized") / "scaler.joblib",
-        "FRATIO": Path("../cantilever_one_crack_fratio_combined_split_standardized") / "scaler.joblib",  # NEW
+        "FRATIO": Path("../cantilever_one_crack_fratio_combined_split_standardized") / "scaler.joblib",
     }
 
     # --------------------------------------------------------
-    # Feature columns expected by each model variant
+    # Feature columns per representation
     # --------------------------------------------------------
-    if MODEL_VARIANT == "mode1_only.pt":
-        feat_cols = {
+    feature_cols = {
+        "mode1_only": {
             "RFS": ["RFS_mode1"],
-            "DLC": ["DLC_mode1"],
             "FDAM": ["fdam_mode1"],
             "DELTAF": ["deltaf_mode1"],
-            "FRATIO": ["fratio_mode1"],  # NEW (will be ~constant 1.0)
-        }
-    elif MODEL_VARIANT == "top4_from_feature_analysis.pt":
-        feat_cols = {
-            "RFS": [f"RFS_mode{i}" for i in range(1, 5)],
-            "DLC": [f"DLC_mode{i}" for i in range(1, 5)],
-            "FDAM": [f"fdam_mode{i}" for i in range(1, 5)],
-            "DELTAF": [f"deltaf_mode{i}" for i in range(1, 5)],
-            "FRATIO": [f"fratio_mode{i}" for i in range(1, 5)],  # NEW
-        }
-    else:
-        raise ValueError("MODEL_VARIANT must be 'mode1_only.pt' or 'top4_from_feature_analysis.pt'.")
+            "FRATIO": ["fratio_mode1"],
+        },
+        "top_modes": {
+            "RFS": [f"RFS_mode{i}" for i in range(1, 5)],  # 1..4
+            "FDAM": [f"fdam_mode{i}" for i in range(1, 5)],  # 1..4
+            "DELTAF": [f"deltaf_mode{i}" for i in range(1, 5)],  # 1..4
+            "FRATIO": [f"fratio_mode{i}" for i in range(2, 5)],  # 2..4 (top3)
+        },
+    }
 
     # --------------------------------------------------------
-    # Build scenario dataframe (indicators)
+    # Model checkpoint filenames per experiment + representation
+    # (Designed to make it easy to add more experiments later.)
+    # --------------------------------------------------------
+    def model_variant_for(rep: str, experiment_name: str) -> str:
+        """
+        Choose checkpoint filename based on experiment and representation.
+        """
+        if experiment_name == "mode1_only":
+            return "best_single_mode.pt"
+
+        if experiment_name == "top_modes":
+            # FRATIO uses a different checkpoint because it has 3 inputs (modes 2..4)
+            if rep == "FRATIO":
+                return "top3_from_feature_analysis.pt"
+            return "top4_from_feature_analysis.pt"
+
+        raise ValueError(f"Unknown experiment_name: {experiment_name}")
+
+    # --------------------------------------------------------
+    # Define experiments here (extendable list)
+    # Add another experiment by appending another dict.
+    # --------------------------------------------------------
+    EXPERIMENTS = [
+        {"name": "mode1_only"},
+        {"name": "top_modes"},
+    ]
+
+    # --------------------------------------------------------
+    # Build scenario dataframe once
     # --------------------------------------------------------
     df = build_scenario_dataframe(GOOD_FREQ, SCENARIOS)
 
-    # --------------------------------------------------------
-    # Load and run the four representations
-    # --------------------------------------------------------
+    # Inference config must match training architecture
     cfg = TrainConfig(hidden_layers=(64,), activation="relu", device=None)
 
-    summaries = []
-    for rep in ["RFS", "DLC", "FDAM", "DELTAF", "FRATIO"]:
-        y_pred, abs_err, summary = run_one_representation(
-            df=df,
-            rep_name=rep,
-            model_path=model_paths[rep],
-            scaler_path=scaler_paths[rep],
-            feature_cols=feat_cols[rep],
-            cfg=cfg,
-        )
-
-        df[f"x_pred_{rep}"] = y_pred
-        df[f"abs_error_{rep}"] = abs_err
-        summaries.append(summary)
-
     # --------------------------------------------------------
-    # Print summary metrics
-    # --------------------------------------------------------
-    print("\n=== Scenario inference summary ===")
-    for s in summaries:
-        print(
-            f"{s['rep']:7s} | "
-            f"MAE={s['mae']:.6f}  RMSE={s['rmse']:.6f}  R2={s['r2']:.6f} | "
-            f"n_features={s['n_features']} | model={Path(s['model_path']).name}"
-        )
-
-    # --------------------------------------------------------
-    # Save CSV outputs
+    # Run all experiments
     # --------------------------------------------------------
     out_dir = Path("scenario_predictions")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    out_csv = out_dir / f"scenario_predictions_{MODEL_VARIANT.replace('.pt', '')}.csv"
-    df.to_csv(out_csv, index=False, float_format="%.12e")
-    print(f"\nSaved scenario predictions to:\n  {out_csv.resolve()}")
+    all_summary_rows = []
 
-    # Save a small summary table (without dumping full metadata dict)
-    summary_rows = []
-    for s in summaries:
-        summary_rows.append({
-            "rep": s["rep"],
-            "mae": s["mae"],
-            "rmse": s["rmse"],
-            "r2": s["r2"],
-            "n_features": s["n_features"],
-            "features": s["features"],
-            "model_path": s["model_path"],
-            "scaler_path": s["scaler_path"],
-        })
+    for exp in EXPERIMENTS:
+        exp_name = exp["name"]
+        print("\n" + "#" * 80)
+        print(f"EXPERIMENT: {exp_name}")
+        print("#" * 80)
 
-    out_summary = out_dir / f"scenario_summary_{MODEL_VARIANT.replace('.pt', '')}.csv"
-    pd.DataFrame(summary_rows).to_csv(out_summary, index=False, float_format="%.12e")
-    print(f"Saved summary metrics to:\n  {out_summary.resolve()}")
+        # Work on a copy so each experiment writes its own prediction columns cleanly
+        df_exp = df.copy()
+        summaries = []
+
+        for rep in REPS:
+            variant = model_variant_for(rep, exp_name)
+            model_path = model_base[rep] / variant
+
+            y_pred, abs_err, summary = run_one_representation(
+                df=df_exp,
+                rep_name=f"{rep}__{exp_name}",  # tag rep name so printed logs are clear
+                model_path=model_path,
+                scaler_path=scaler_paths[rep],
+                feature_cols=feature_cols[exp_name][rep],
+                cfg=cfg,
+            )
+
+            # Store predictions/errors with experiment tag
+            df_exp[f"x_pred_{rep}__{exp_name}"] = y_pred
+            df_exp[f"abs_error_{rep}__{exp_name}"] = abs_err
+
+            # Make summary row easier to read
+            summary_row = {
+                "experiment": exp_name,
+                "rep": rep,
+                "model_variant": variant,
+                "n_features": summary["n_features"],
+                "features": summary["features"],
+                "mae": summary["mae"],
+                "rmse": summary["rmse"],
+                "r2": summary["r2"],
+                "model_path": summary["model_path"],
+                "scaler_path": summary["scaler_path"],
+            }
+            summaries.append(summary_row)
+            all_summary_rows.append(summary_row)
+
+        # Print experiment summary
+        print("\n=== Experiment summary ===")
+        for s in summaries:
+            print(
+                f"{s['rep']:7s} | "
+                f"MAE={s['mae']:.6f}  RMSE={s['rmse']:.6f}  R2={s['r2']:.6f} | "
+                f"n_features={s['n_features']} | model={Path(s['model_path']).name}"
+            )
+
+        # Save per-experiment predictions
+        out_csv = out_dir / f"scenario_predictions_{exp_name}.csv"
+        df_exp.to_csv(out_csv, index=False, float_format="%.12e")
+        print(f"\nSaved predictions to:\n  {out_csv.resolve()}")
+
+    # --------------------------------------------------------
+    # Save combined summary across all experiments
+    # --------------------------------------------------------
+    summary_csv = out_dir / "scenario_summary_all_experiments.csv"
+    pd.DataFrame(all_summary_rows).to_csv(summary_csv, index=False, float_format="%.12e")
+    print(f"\nSaved combined summary to:\n  {summary_csv.resolve()}")
 
 
 if __name__ == "__main__":

@@ -44,16 +44,29 @@ def load_top_features_from_feature_analysis(
     if "consensus_score" in df.columns:
         df = df.sort_values("consensus_score", ascending=True)
 
-    feats = df["feature"].astype(str).tolist()
+    feats_ranked = df["feature"].astype(str).tolist()
 
-    # If top_k is None, return all features
+    # Select top-k (or all)
     if top_k is None:
-        return feats
-
-    if top_k <= 0:
+        selected = feats_ranked
+    elif top_k <= 0:
         return []
+    else:
+        selected = feats_ranked[:top_k]
 
-    return feats[:top_k]
+    # --------------------------------------------------
+    # Sort selected features by mode index for consistent MLP input ordering
+    # --------------------------------------------------
+    def mode_index(col: str) -> int:
+        # Extract the integer after "mode" (e.g., "deltaf_mode10" -> 10)
+        # If parsing fails, put it at the end.
+        try:
+            return int(col.split("mode")[-1])
+        except Exception:
+            return 10 ** 9
+
+    selected_sorted = sorted(selected, key=mode_index)
+    return selected_sorted
 
 
 # ============================================================
@@ -222,7 +235,6 @@ if __name__ == "__main__":
         )
 
         # Print which feature was selected
-        # (This will print e.g. "RFS_mode1" or "fratio_mode4", etc.)
         if best_single:
             print(f"[{spec.name}] Best single feature from analysis: {best_single[0]}")
         else:
@@ -232,8 +244,8 @@ if __name__ == "__main__":
             # Best single input neuron: top-1 feature from feature analysis
             "best_single_mode": best_single,
 
-            # First six features (modes 1..6)
-            "modes1_to_6": load_top_features_from_feature_analysis(
+            # All features from your feature analysis CSV (already sorted by mode index)
+            "all_from_feature_analysis": load_top_features_from_feature_analysis(
                 spec.feature_analysis_csv,
                 top_k=None,
             ),
@@ -244,6 +256,16 @@ if __name__ == "__main__":
                 top_k=4,
             ),
         }
+
+        # --------------------------------------------------------
+        # NEW: For FRATIO only, train an MLP using the top 3 modes
+        # --------------------------------------------------------
+        if spec.name == "FRATIO":
+            feature_sets["top3_from_feature_analysis"] = load_top_features_from_feature_analysis(
+                spec.feature_analysis_csv,
+                top_k=3,
+            )
+            print(f"[FRATIO] Training additional model with top 3 modes: {feature_sets['top3_from_feature_analysis']}")
 
         df_res = run_experiments_for_dataset(
             spec=spec,
